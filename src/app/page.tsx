@@ -17,6 +17,7 @@ type HistoryItem = {
   dataUrl: string;
   prompt: string;
   createdAt: number;
+  version: number;
 };
 
 const HISTORY_LIMIT = 12;
@@ -69,7 +70,7 @@ const parseHistory = (value: unknown): HistoryItem[] => {
       if (!entry || typeof entry !== "object") {
         return null;
       }
-      const { id, dataUrl, prompt, createdAt } = entry as Partial<HistoryItem>;
+      const { id, dataUrl, prompt, createdAt, version } = entry as Partial<HistoryItem>;
       if (
         typeof id !== "string" ||
         typeof dataUrl !== "string" ||
@@ -78,7 +79,13 @@ const parseHistory = (value: unknown): HistoryItem[] => {
       ) {
         return null;
       }
-      return { id, dataUrl, prompt, createdAt } satisfies HistoryItem;
+      return {
+        id,
+        dataUrl,
+        prompt,
+        createdAt,
+        version: typeof version === "number" && version > 0 ? version : 0,
+      } satisfies HistoryItem;
     })
     .filter(Boolean) as HistoryItem[];
 };
@@ -92,6 +99,7 @@ export default function Home() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const versionCounterRef = useRef(1);
   const [historyLoaded, setHistoryLoaded] = useState(false);
 
   useEffect(() => {
@@ -108,12 +116,20 @@ export default function Home() {
     }
     try {
       const stored = window.localStorage.getItem(HISTORY_STORAGE_KEY);
-      if (stored) {
-        const parsed = parseHistory(JSON.parse(stored));
-        if (parsed.length > 0) {
-          setHistory(parsed.slice(0, HISTORY_LIMIT));
+        if (stored) {
+          const parsed = parseHistory(JSON.parse(stored));
+          if (parsed.length > 0) {
+            const normalized = parsed.slice(0, HISTORY_LIMIT).map((item, index) =>
+              item.version > 0 ? item : { ...item, version: parsed.length - index },
+            );
+            const maxVersion = normalized.reduce(
+              (max, item) => (item.version > max ? item.version : max),
+              0,
+            );
+            versionCounterRef.current = maxVersion + 1;
+            setHistory(normalized);
+          }
         }
-      }
     } catch (storageError) {
       console.warn("Failed to load saved edits", storageError);
     } finally {
@@ -240,7 +256,9 @@ export default function Home() {
           dataUrl,
           prompt: prompt.trim(),
           createdAt: Date.now(),
+          version: versionCounterRef.current,
         };
+        versionCounterRef.current += 1;
         const withoutDuplicate = previous.filter((item) => item.dataUrl !== dataUrl);
         return [candidate, ...withoutDuplicate].slice(0, HISTORY_LIMIT);
       });
@@ -451,8 +469,13 @@ export default function Home() {
                   </span>
                   <img src={item.dataUrl} alt="Saved thumbnail" />
                   <div className={styles.historyMeta}>
-                    <span>{formatTimestamp(item.createdAt)}</span>
-                    <p>{item.prompt}</p>
+                    <div className={styles.historyMetaTop}>
+                      <span className={styles.historyVersion}>Version {item.version}</span>
+                      <time className={styles.historyTimestamp}>
+                        {formatTimestamp(item.createdAt)}
+                      </time>
+                    </div>
+                    <p className={styles.historyPrompt}>{item.prompt}</p>
                   </div>
                 </button>
               ))}
